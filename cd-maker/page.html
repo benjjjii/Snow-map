@@ -34,6 +34,7 @@ li .n, li .t { color:var(--soft); font-variant-numeric:tabular-nums; }
 li .n { width:1.7em; text-align:right; } li .name { flex:1; min-width:0; overflow-wrap:anywhere; }
 li button { padding:3px 9px; }
 .need { color:var(--warn); font-size:.88rem; display:block; } .need a { color:inherit; margin-right:10px; }
+ol.steps { list-style:decimal; padding-left:1.4em; } ol.steps li { display:list-item; border:0; padding:3px 0; } code { overflow-wrap:anywhere; background:var(--bg); padding:1px 5px; border-radius:4px; } a { color:var(--go); }
 [hidden] { display:none !important; }
 @media (max-width: 800px) { main { grid-template-columns:minmax(0,1fr); } }
 </style>
@@ -52,7 +53,7 @@ li button { padding:3px 9px; }
   <section>
     <h2>2. Choose songs</h2>
     <label for="kind">Build from</label>
-    <select id="kind"><option value="artist">An artist</option><option value="genre">A genre</option><option value="list">Specific tracks or a playlist</option></select>
+    <select id="kind"><option value="artist">An artist</option><option value="genre">A genre</option><option value="list">Specific tracks or a CSV file</option><option value="spotify">My Spotify playlists</option></select>
     <div id="byName">
       <label for="query" id="queryLabel">Artist</label><input id="query">
       <label for="source">Pick from</label>
@@ -62,6 +63,26 @@ li button { padding:3px 9px; }
       <label for="text">One “Artist - Title” per line</label>
       <textarea id="text" rows="6"></textarea>
       <label for="csv">Or open a playlist exported as CSV</label><input id="csv" type="file" accept=".csv,.txt">
+    </div>
+    <div id="bySpotify" hidden>
+      <div id="spSetup">
+        <p class="note">One-time setup. You need Spotify Premium.</p>
+        <ol class="steps">
+          <li>Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify dashboard</a>, sign in and choose Create app. Any name will do.</li>
+          <li>Add this Redirect URI: <code id="spRedirect"></code></li>
+          <li>Tick Web API, save, then copy the app's Client ID here.</li>
+        </ol>
+        <label for="spClient">Client ID</label><input id="spClient" autocomplete="off" spellcheck="false">
+        <div class="row"><button id="spConnect" class="go">Connect to Spotify</button></div>
+      </div>
+      <div id="spReady" hidden>
+        <label for="spList">Playlist</label><select id="spList"></select>
+        <p class="note">Spotify only shares playlists you own or collaborate on. For any other, copy its songs into a new playlist of your own first.</p>
+        <label class="tick"><input type="checkbox" id="spOwned"> Only songs I already have files for</label>
+        <label class="tick"><input type="checkbox" id="spShuffle"> Pick songs at random, not in playlist order</label>
+        <div class="row"><button id="spExport">Save playlist as CSV</button><button id="spRefresh">Refresh list</button><button id="spOut">Disconnect</button></div>
+      </div>
+      <p class="note" id="spNote" role="status"></p>
     </div>
     <label for="country">Store country</label><input id="country" maxlength="2" style="width:5em">
     <div class="row"><button id="add" class="go">Fill the CD</button></div>
@@ -168,10 +189,53 @@ $("scan").onclick = async () => {
   } catch (e) { say("scanned", e.message, true); }
 };
 $("kind").onchange = () => {
-  const k = $("kind").value, list = k === "list";
-  $("byList").hidden = !list; $("byName").hidden = list;
+  const k = $("kind").value, list = k === "list", sp = k === "spotify";
+  store.set("kind", k);
+  $("byList").hidden = !list; $("bySpotify").hidden = !sp; $("byName").hidden = list || sp;
+  $("add").hidden = sp;
+  if (sp) spotify();
   $("queryLabel").textContent = k === "genre" ? "Genre" : "Artist";
   $("add").textContent = list ? "Add these tracks" : "Fill the CD";
+};
+async function spotify() {
+  try {
+    const s = await api("spotify_status");
+    $("spSetup").hidden = s.connected; $("spReady").hidden = !s.connected;
+    $("add").hidden = !s.connected && $("kind").value === "spotify";
+    $("spRedirect").textContent = s.redirect;
+    if (!$("spClient").value) $("spClient").value = s.client_id;
+    say("spNote", s.error, true);
+    if (!s.connected) return;
+    say("spNote", "Loading your playlists…");
+    const { playlists } = await api("spotify_playlists");
+    $("spList").replaceChildren(...playlists.map(p => {
+      const o = el("option", p.name + (p.count == null ? "" : ` (${p.count})`) + (p.readable ? "" : " – not yours"));
+      o.value = p.id; o.disabled = !p.readable; return o;
+    }));
+    say("spNote", "");
+  } catch (e) {
+    say("spNote", e.message, true);
+    const s = await api("spotify_status").catch(() => null);
+    if (s) { $("spSetup").hidden = s.connected; $("spReady").hidden = !s.connected; }
+  }
+}
+$("spConnect").onclick = async () => {
+  try { location.href = (await api("spotify_login", { client_id: $("spClient").value })).url; }
+  catch (e) { say("spNote", e.message, true); }
+};
+$("spRefresh").onclick = spotify;
+$("spOut").onclick = async () => { await api("spotify_disconnect"); spotify(); };
+$("spExport").onclick = async () => {
+  $("spExport").disabled = true; say("spNote", "Reading the playlist…");
+  try {
+    const found = (await api("spotify_export", { playlist: $("spList").value })).tracks;
+    const cell = v => '"' + String(v).replaceAll('"', '""') + '"';
+    const rows = [["Track Name", "Artist Name(s)", "Album Name", "Duration (ms)"], ...found.map(t => [t.title, t.artists.join(";"), t.album, Math.round(t.seconds * 1000)])];
+    const a = el("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
+    a.download = $("spList").selectedOptions[0].textContent.replace(/ \(\d+\)$/, "").replace(/[\\/:*?"<>|]/g, "_") + ".csv"; a.click();
+    say("spNote", `Saved ${found.length} songs.`);
+  } catch (e) { say("spNote", e.message, true); }
+  $("spExport").disabled = false;
 };
 $("csv").onchange = async e => { if (e.target.files[0]) $("text").value = await e.target.files[0].text(); };
 $("country").onchange = () => { store.set("country", $("country").value.toUpperCase()); draw(); };
@@ -179,6 +243,12 @@ $("add").onclick = async () => {
   $("add").disabled = true; say("addNote", "Looking…");
   try {
     const kind = $("kind").value;
+    if (kind === "spotify") {
+      const r = await api("spotify_fill", { playlist: $("spList").value, owned: $("spOwned").checked, shuffle: $("spShuffle").checked, tracks });
+      tracks.push(...r.tracks); draw();
+      say("addNote", `Added ${r.tracks.length} of ${r.available} songs.` + (r.tracks.length < r.available ? " The rest don't fit or are already on the CD." : ""));
+      $("add").disabled = false; return;
+    }
     const found = (await api(kind === "list" ? "list" : "suggest", kind === "list" ? { text: $("text").value } : { kind, query: $("query").value, source: $("source").value, tracks })).tracks;
     tracks.push(...found); draw();
     say("addNote", found.length ? `Added ${found.length} tracks.` : "Nothing more fits, or those songs are already on the CD.");
@@ -204,6 +274,7 @@ $("build").onclick = async () => {
   } catch (e) { say("job", e.message, true); }
 };
 draw();
+if (store.get("kind") === "spotify") { $("kind").value = "spotify"; $("kind").onchange(); }
 </script>
 </body>
 </html>

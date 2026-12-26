@@ -24,6 +24,8 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from spotify import Spotify, SpotifyError
+
 HERE = Path(__file__).resolve().parent
 CACHE = Path.home() / ".cache" / "cd-maker" / "library.json"
 OUTPUT = Path.home() / "CD Images"
@@ -298,6 +300,19 @@ def look_up_list(text, country, library):
     return tracks
 
 
+def from_spotify(playlist_id, owned_only, shuffle, library):
+    tracks = []
+    for item in spotify.tracks(playlist_id):
+        track = library.link({"artist": item["artist"], "title": item["title"],
+                              "seconds": item["seconds"] or GUESS_SECONDS, "estimated": not item["seconds"]})
+        if track["path"] or not owned_only:
+            tracks.append(track)
+    if not tracks:
+        raise UserError("You don't have files for any songs in that playlist yet." if owned_only
+                        else "There are no songs in that playlist.")
+    return random.sample(tracks, len(tracks)) if shuffle else tracks
+
+
 # ---------- fitting the disc ----------
 
 def track_sectors(seconds):
@@ -459,7 +474,9 @@ def build(tracks, name, disc, gap_seconds, level, separate, output=OUTPUT, progr
 
 # ---------- the local web page ----------
 
+PORT = int(os.environ.get("CD_MAKER_PORT", 8765))
 library = Library()
+spotify = Spotify(f"http://127.0.0.1:{PORT}/callback")
 job = {"running": False, "text": "", "part": 0, "error": "", "result": None}
 job_lock = threading.Lock()
 
@@ -506,6 +523,20 @@ def api(action, data):
         return {"tracks": fit(found, tracks, disc, gap, varied)}
     if action == "list":
         return {"tracks": look_up_list(data["text"], country, library)}
+    if action == "spotify_status":
+        return spotify.status()
+    if action == "spotify_login":
+        return {"url": spotify.login_url(data.get("client_id", ""))}
+    if action == "spotify_disconnect":
+        spotify.disconnect()
+        return {}
+    if action == "spotify_playlists":
+        return {"playlists": spotify.playlists()}
+    if action == "spotify_export":
+        return {"tracks": spotify.tracks(data.get("playlist", ""))}
+    if action == "spotify_fill":
+        found = from_spotify(data.get("playlist", ""), data.get("owned"), data.get("shuffle"), library)
+        return {"tracks": fit(found, tracks, disc, gap), "available": len(found)}
     if action == "search":
         words = plain(data["query"]).split()
         return {"tracks": [t for t in library.tracks if words and all(
@@ -546,7 +577,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return
-        if self.path != "/":
+        path, _, query = self.path.partition("?")
+        if path == "/callback" or self.headers["Host"].startswith("localhost"):
+            if path == "/callback":
+                spotify.finish_login(query)
+            # One address only, so the page's saved playlist survives signing in.
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_address[1]}/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path != "/":
             return self.reply(404, b"Not found", "text/plain")
         page = (HERE / "page.html").read_text("utf-8")
         page = page.replace("__MUSIC__", json.dumps(str(Path.home() / "Music")).replace("<", "\\u003c"))
@@ -563,7 +604,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             answer = api(self.path.removeprefix("/api/"), data)
-        except UserError as error:
+        except (UserError, SpotifyError) as error:
             code, answer = 400, {"error": str(error)}
         except Exception as error:
             code, answer = 500, {"error": f"Unexpected problem: {error!r}"}
@@ -574,9 +615,8 @@ def main():
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
             raise SystemExit(f"{tool} is missing. Install ffmpeg first (see README.md).")
-    port = int(os.environ.get("CD_MAKER_PORT", 8765))
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    url = f"http://127.0.0.1:{port}/"
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    url = f"http://127.0.0.1:{PORT}/"
     print(f"CD Maker is running at {url}\nPress Ctrl+C to stop.")
     if not os.environ.get("CD_MAKER_NO_BROWSER"):
         webbrowser.open(url)
