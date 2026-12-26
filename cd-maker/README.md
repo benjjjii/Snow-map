@@ -27,6 +27,14 @@ Then, in this folder, run `python3 cd_maker.py` (`py cd_maker.py` on Windows). T
 3. **Get missing songs.** Anything marked "Needs a file" has shop links. Save the files in your music folder and scan again.
 4. **Build.** Your CD goes in `CD Images` in your home folder, with a `.wav`, a `.cue` and a printable track list. Allow about 850 MB of disk space, or twice that with separate tracks.
 
+## Free music
+
+Choose Build from > Free music and type a genre or artist. CD Maker searches the Internet Archive's [Netlabels collection](https://archive.org/details/netlabels) and fills the CD with songs released under Creative Commons licences or in the public domain. Search again for a different mix.
+
+Use the Listen links to try the songs, remove any you don't like, then press **Download free songs** and build the CD as usual. Songs are saved in `Music/CD Maker Free Music`, where `sources.txt` lists where each one came from and its licence. Check the licence before you sell, share or change the music.
+
+These are independent artists, so broad genres (ambient, electronic, jazz, rock) work best. You won't find chart hits.
+
 ## Connect Spotify
 
 This reads the **track lists** of your playlists and Liked Songs. It doesn't get the audio.

@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import free_music
 from spotify import Spotify, SpotifyError
 
 HERE = Path(__file__).resolve().parent
@@ -313,6 +314,26 @@ def from_spotify(playlist_id, owned_only, shuffle, library):
     return random.sample(tracks, len(tracks)) if shuffle else tracks
 
 
+def download_free(wanted, library, progress):
+    """Download the free tracks on the CD. One failure doesn't stop the rest."""
+    files, problems = [], []
+    for number, item in enumerate(wanted):
+        progress(f"Downloading {number + 1} of {len(wanted)}: {item.get('title', '')}", number / len(wanted))
+        free = item["free"]
+        try:
+            path, about = free_music.download(str(free["id"]), str(free["file"]))
+            track = probe(path)
+            if not track:
+                raise UserError("The file has no playable audio.")
+        except (UserError, free_music.FreeMusicError, OSError, ValueError) as error:
+            problems.append(f"{item.get('title', '')}: {error}")
+            continue
+        track.update(title=about["title"], artist=about["artist"])
+        library.tracks = [t for t in library.tracks if t["path"] != track["path"]] + [track]
+        files.append({"id": free["id"], "file": free["file"], "path": track["path"], "seconds": track["seconds"]})
+    return {"files": files, "problems": problems}
+
+
 # ---------- fitting the disc ----------
 
 def track_sectors(seconds):
@@ -513,6 +534,9 @@ def api(action, data):
         if not folders:
             raise UserError("Enter your music folder first.")
 
+        if free_music.FOLDER.is_dir():
+            folders.append(str(free_music.FOLDER))
+
         def scan(progress):
             library.scan(folders, lambda done, total: progress(f"Reading {done} of {total} files", done / total))
             return {"count": len(library.tracks), "unreadable": library.unreadable}
@@ -523,6 +547,13 @@ def api(action, data):
         return {"tracks": fit(found, tracks, disc, gap, varied)}
     if action == "list":
         return {"tracks": look_up_list(data["text"], country, library)}
+    if action == "free_search":
+        return {"tracks": fit(free_music.search(data.get("query", "")), tracks, disc, gap, per_artist=2)}
+    if action == "free_download":
+        wanted = [t for t in tracks if t.get("free") and not t.get("path")]
+        if not wanted:
+            raise UserError("There are no free songs waiting to download.")
+        return start_job(lambda progress: download_free(wanted, library, progress))
     if action == "spotify_status":
         return spotify.status()
     if action == "spotify_login":
@@ -604,7 +635,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             answer = api(self.path.removeprefix("/api/"), data)
-        except (UserError, SpotifyError) as error:
+        except (UserError, SpotifyError, free_music.FreeMusicError) as error:
             code, answer = 400, {"error": str(error)}
         except Exception as error:
             code, answer = 500, {"error": f"Unexpected problem: {error!r}"}

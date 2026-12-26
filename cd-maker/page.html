@@ -53,11 +53,15 @@ ol.steps { list-style:decimal; padding-left:1.4em; } ol.steps li { display:list-
   <section>
     <h2>2. Choose songs</h2>
     <label for="kind">Build from</label>
-    <select id="kind"><option value="artist">An artist</option><option value="genre">A genre</option><option value="list">Specific tracks or a CSV file</option><option value="spotify">My Spotify playlists</option></select>
+    <select id="kind"><option value="artist">An artist</option><option value="genre">A genre</option><option value="free">Free music (no buying needed)</option><option value="list">Specific tracks or a CSV file</option><option value="spotify">My Spotify playlists</option></select>
     <div id="byName">
       <label for="query" id="queryLabel">Artist</label><input id="query">
       <label for="source">Pick from</label>
       <select id="source"><option value="catalogue">All music (ideas from Apple's catalogue)</option><option value="library">Only files I already have</option></select>
+    </div>
+    <div id="byFree" hidden>
+      <label for="freeQuery">Genre or artist</label><input id="freeQuery" placeholder="ambient, jazz, electronic…">
+      <p class="note">Finds openly licensed music by independent artists on the Internet Archive. You won't find chart hits here.</p>
     </div>
     <div id="byList" hidden>
       <label for="text">One “Artist - Title” per line</label>
@@ -108,7 +112,7 @@ ol.steps { list-style:decimal; padding-left:1.4em; } ol.steps li { display:list-
     <h2>4. Make the CD image</h2>
     <label class="tick"><input type="checkbox" id="level" checked> Even out the volume between songs</label>
     <label class="tick"><input type="checkbox" id="separate"> Also save each track as a WAV (needed for burning on a Mac; uses twice the space)</label>
-    <div class="row"><button id="build" class="go">Build CD image</button></div>
+    <div class="row"><button id="download" class="go" hidden>Download free songs</button><button id="build" class="go">Build CD image</button></div>
     <p class="note" id="ready"></p>
     <div class="meter" id="progress" hidden><div></div></div>
     <p class="note" id="job" role="status"></p>
@@ -139,6 +143,12 @@ const fits = list => list.length <= 99 && sectors(list) <= CAPACITY[$("disc").va
 
 function link(text, url) { const a = el("a", text); a.href = url; a.target = "_blank"; a.rel = "noopener"; return a; }
 function shops(t) {
+  if (t.free) {
+    const box = el("span", "Free to download: ", "need");
+    if (/^https:\/\/archive\.org\//.test(t.free.page)) box.append(link("Listen", t.free.page));
+    if (/^https?:\/\//.test(t.free.licence)) box.append(link("Licence", t.free.licence));
+    return box;
+  }
   const box = el("span", "Needs a file: ", "need"), q = encodeURIComponent(t.artist + " " + t.title);
   if (/^https:\/\//.test(t.url || "")) box.append(link("Apple", t.url));
   const tld = { GB: "co.uk", DE: "de", FR: "fr", IT: "it", ES: "es", JP: "co.jp" }[$("country").value.toUpperCase()] || "com";
@@ -157,7 +167,8 @@ function draw() {
       button("✕", "Remove " + t.title, () => { tracks.splice(i, 1); draw(); }));
     list.append(li);
   });
-  const used = sectors(tracks), cap = CAPACITY[$("disc").value], left = (cap - used) / 75, missing = tracks.filter(t => !t.path).length;
+  const used = sectors(tracks), cap = CAPACITY[$("disc").value], left = (cap - used) / 75, missing = tracks.filter(t => !t.path).length, free = tracks.filter(t => !t.path && t.free).length;
+  $("download").hidden = !free; $("download").disabled = busy;
   $("meter").firstElementChild.style.width = Math.min(100, used / cap * 100) + "%";
   $("meter").classList.toggle("over", !fits(tracks));
   $("total").textContent = `${tracks.length} tracks, ${clock(used / 75)} of ${clock(cap / 75)}. ` +
@@ -166,7 +177,7 @@ function draw() {
   $("trim").disabled = fits(tracks); $("dropMissing").disabled = !missing; $("clear").disabled = !tracks.length;
   $("build").disabled = busy || !tracks.length || missing || !fits(tracks);
   $("scan").disabled = busy;
-  say("ready", !tracks.length ? "Add songs first." : missing ? `${missing} song${missing > 1 ? "s need" : " needs"} a file. Buy or copy them into your music folder, then scan again.` : fits(tracks) ? "Every song has a file and the CD fits." : "Too long. Remove songs or use Trim to fit.");
+  say("ready", !tracks.length ? "Add songs first." : free ? `${free} free song${free > 1 ? "s" : ""} to download. Songs are saved in your Music folder.` : missing ? `${missing} song${missing > 1 ? "s need" : " needs"} a file. Buy or copy them into your music folder, then scan again.` : fits(tracks) ? "Every song has a file and the CD fits." : "Too long. Remove songs or use Trim to fit.");
 }
 async function watch(note) {
   busy = true; draw(); $("progress").hidden = false;
@@ -189,9 +200,9 @@ $("scan").onclick = async () => {
   } catch (e) { say("scanned", e.message, true); }
 };
 $("kind").onchange = () => {
-  const k = $("kind").value, list = k === "list", sp = k === "spotify";
+  const k = $("kind").value, list = k === "list", sp = k === "spotify", free = k === "free";
   store.set("kind", k);
-  $("byList").hidden = !list; $("bySpotify").hidden = !sp; $("byName").hidden = list || sp;
+  $("byList").hidden = !list; $("bySpotify").hidden = !sp; $("byName").hidden = list || sp || free; $("byFree").hidden = !free;
   $("add").hidden = sp;
   if (sp) spotify();
   $("queryLabel").textContent = k === "genre" ? "Genre" : "Artist";
@@ -249,13 +260,14 @@ $("add").onclick = async () => {
       say("addNote", `Added ${r.tracks.length} of ${r.available} songs.` + (r.tracks.length < r.available ? " The rest don't fit or are already on the CD." : ""));
       $("add").disabled = false; return;
     }
-    const found = (await api(kind === "list" ? "list" : "suggest", kind === "list" ? { text: $("text").value } : { kind, query: $("query").value, source: $("source").value, tracks })).tracks;
+    if (kind === "free") say("addNote", "Searching the Internet Archive. This can take a minute…");
+    const found = kind === "free" ? (await api("free_search", { query: $("freeQuery").value, tracks })).tracks : (await api(kind === "list" ? "list" : "suggest", kind === "list" ? { text: $("text").value } : { kind, query: $("query").value, source: $("source").value, tracks })).tracks;
     tracks.push(...found); draw();
-    say("addNote", found.length ? `Added ${found.length} tracks.` : "Nothing more fits, or those songs are already on the CD.");
+    say("addNote", found.length ? `Added ${found.length} tracks.` + (kind === "free" ? " Use the Listen links to try them, remove any you don't like, then press Download free songs." : "") : "Nothing more fits, or those songs are already on the CD.");
   } catch (e) { say("addNote", e.message, true); }
   $("add").disabled = false;
 };
-$("query").onkeydown = e => { if (e.key === "Enter") $("add").click(); };
+$("query").onkeydown = $("freeQuery").onkeydown = e => { if (e.key === "Enter") $("add").click(); };
 let timer, search = 0;
 $("find").oninput = () => { clearTimeout(timer); timer = setTimeout(async () => {
   const mine = ++search, hits = (await api("search", { query: $("find").value })).tracks;
@@ -266,6 +278,16 @@ $("trim").onclick = () => { const keep = []; for (const t of tracks) if (fits([.
 $("dropMissing").onclick = () => { tracks = tracks.filter(t => t.path); draw(); };
 $("clear").onclick = () => { if (confirm("Remove every track from this CD?")) { tracks = []; draw(); } };
 $("disc").onchange = $("gap").onchange = draw;
+$("download").onclick = async () => {
+  try {
+    await api("free_download", { tracks });
+    const r = await watch("job");
+    for (const f of r.files) for (const t of tracks)
+      if (t.free && t.free.id === f.id && t.free.file === f.file) { t.path = f.path; t.seconds = f.seconds; }
+    draw();
+    say("job", `Downloaded ${r.files.length} songs.` + (r.problems.length ? ` ${r.problems.length} failed. Try again, or remove them. First problem: ${r.problems[0]}` : ""), r.problems.length);
+  } catch (e) { say("job", e.message, true); }
+};
 $("build").onclick = async () => {
   try {
     await api("build", { tracks, name: $("name").value, level: $("level").checked, separate: $("separate").checked });
