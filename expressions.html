@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Only the library and model may be fetched. This also blocks the usage metrics MediaPipe sends to Google by default. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src https://unpkg.com/@mediapipe/ https://storage.googleapis.com/mediapipe-models/">
+<title>Facial Expression Scanner</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #dfe7ee; color: #1d2731; line-height: 1.4;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  main { max-width: 1060px; margin: 0 auto; padding: 20px 16px 32px; }
+  h1 { font-size: 22px; margin: 0 0 2px; }
+  p { margin: 0; }
+  .muted { color: #4f5c68; font-size: 14px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; }
+  button { font: inherit; font-weight: 600; min-height: 44px; padding: 8px 16px; border-radius: 8px;
+    border: 1px solid #2f5fbd; background: #fff; color: #2f5fbd; cursor: pointer; }
+  button.primary { background: #2f5fbd; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 3px solid #1d2731; outline-offset: 2px; }
+  .controls label { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+  .stage { background: #1d2731; border-radius: 8px; min-height: 300px; display: grid; place-items: center; overflow: hidden; }
+  .stage.over { outline: 3px dashed #2f5fbd; outline-offset: 3px; }
+  canvas { display: block; max-width: 100%; max-height: 72vh; }
+  .stage p { color: #dfe7ee; padding: 24px; text-align: center; }
+  .panel { background: #fff; padding: 16px; border-radius: 8px; box-shadow: 0 1px 6px rgba(0,0,0,.2); }
+  #headline { font-size: 26px; font-weight: 700; margin: 0 0 10px; }
+  .row { display: grid; grid-template-columns: 96px 1fr 40px; gap: 8px; align-items: center; font-size: 14px; margin: 7px 0; }
+  .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .track { height: 10px; border-radius: 5px; background: #dfe7ee; overflow: hidden; }
+  .fill { height: 100%; width: 0; background: #2f5fbd; }
+  #status { min-height: 1.4em; margin-bottom: 10px; font-size: 14px; }
+  #status.error { color: #b3261e; font-weight: 600; }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Facial Expression Scanner</h1>
+  <p class="muted">Scans on your device. Your camera feed and photos are never uploaded.</p>
+
+  <div class="controls">
+    <button id="camera" class="primary" disabled>Start camera</button>
+    <button id="choose" disabled>Scan a photo</button>
+    <input id="file" type="file" accept="image/*" hidden>
+    <label><input id="mesh" type="checkbox" checked> Show face mesh</label>
+  </div>
+  <p id="status" role="status">Loading the face model…</p>
+
+  <div class="layout">
+    <div class="stage" id="stage">
+      <p id="placeholder">Start the camera, or choose or drop a photo here.</p>
+      <canvas id="canvas" role="img" aria-label="Scanned image with detected faces" hidden></canvas>
+    </div>
+    <section class="panel" aria-label="Result">
+      <p id="headline">No face yet</p>
+      <div id="bars"></div>
+      <p class="muted" id="note">Percentages show how strongly each expression is visible. They describe the face, not what the person feels.</p>
+    </section>
+  </div>
+  <video id="video" playsinline muted hidden></video>
+</main>
+
+<script type="module">
+// ---- Config ---------------------------------------------------------------
+const LIB = 'https://unpkg.com/@mediapipe/tasks-vision@1.5.0';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+const MAX_FACES = 4;
+const MAX_PHOTO = 1600;   // longest side, px
+const THRESHOLD = 0.35;   // below this for every expression, the face is "Neutral"
+const SMOOTHING = 0.35;   // weight of the newest camera frame (1 = no smoothing)
+
+// ---- Expressions ----------------------------------------------------------
+// The model gives 52 "blendshapes" (muscle movements, 0-1). Each expression
+// combines a few; `ramp` stretches the range a real face reaches onto 0-1.
+const ramp = (v, lo, hi) => Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+const EXPRESSIONS = {
+  Smiling: s => ramp(s.avg('mouthSmile'), 0.15, 0.75),
+  Surprised: s => Math.min(ramp(s.jawOpen, 0.1, 0.45),
+    ramp(Math.max(s.browInnerUp, s.avg('browOuterUp'), s.avg('eyeWide')), 0.15, 0.6)),
+  Frowning: s => ramp(s.avg('mouthFrown'), 0.08, 0.45),
+  Scowling: s => ramp(s.avg('browDown'), 0.2, 0.7) * (1 - ramp(s.avg('mouthSmile'), 0.2, 0.6)),
+  Puckering: s => ramp(s.mouthPucker, 0.45, 0.95),
+  Winking: s => ramp(Math.abs(s.eyeBlinkLeft - s.eyeBlinkRight), 0.25, 0.6),
+  'Eyes closed': s => ramp(Math.min(s.eyeBlinkLeft, s.eyeBlinkRight), 0.45, 0.8),
+};
+
+function scoreFace(categories) {
+  const s = Object.fromEntries(categories.map(c => [c.categoryName, c.score]));
+  s.avg = name => (s[name + 'Left'] + s[name + 'Right']) / 2;
+  return Object.fromEntries(Object.entries(EXPRESSIONS).map(([name, f]) => [name, f(s)]));
+}
+
+function topExpression(scores) {
+  const [name, score] = Object.entries(scores).reduce((a, b) => (b[1] > a[1] ? b : a));
+  return score >= THRESHOLD ? name : 'Neutral';
+}
+
+// ---- Page -----------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const canvas = $('canvas'), ctx = canvas.getContext('2d'), video = $('video');
+let vision, landmarker, mode = 'IMAGE';
+let stream = null;
+let job = 0;            // bumped whenever the source changes, so stale async work stops
+let smoothed = null;
+let lastPhoto = null;   // { image, result }, kept to redraw when the mesh is toggled
+
+const bars = Object.fromEntries(Object.keys(EXPRESSIONS).map(name => {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = '<span></span><div class="track"><div class="fill"></div></div><span>0%</span>';
+  row.firstChild.textContent = name;
+  $('bars').append(row);
+  return [name, { fill: row.querySelector('.fill'), pct: row.lastChild }];
+}));
+
+function setStatus(text, error = false) {
+  if ($('status').textContent !== text) $('status').textContent = text;
+  $('status').classList.toggle('error', error);
+}
+
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+function showScores(scores) {
+  setText($('headline'), scores ? topExpression(scores) : 'No face found');
+  for (const [name, bar] of Object.entries(bars)) {
+    const pct = Math.round((scores?.[name] ?? 0) * 100) + '%';
+    bar.fill.style.width = pct;
+    setText(bar.pct, pct);
+  }
+}
+
+// Draws the frame, mesh and labels. Camera frames are mirrored; labels are not.
+function draw(source, w, h, result, mirror, override) {
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  canvas.hidden = false;
+  $('placeholder').hidden = true;
+  ctx.save();
+  if (mirror) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(source, 0, 0, w, h);
+  if ($('mesh').checked) {
+    const pen = new vision.DrawingUtils(ctx);
+    const F = vision.FaceLandmarker;
+    const width = Math.max(1, w / 900);
+    for (const points of result.faceLandmarks) {
+      pen.drawConnectors(points, F.FACE_LANDMARKS_TESSELATION, { color: 'rgba(255,255,255,.28)', lineWidth: width / 2 });
+      pen.drawConnectors(points, F.FACE_LANDMARKS_CONTOURS, { color: '#7fd0ff', lineWidth: width });
+    }
+  }
+  ctx.restore();
+
+  // Biggest face first: it is the one shown in the panel.
+  const faces = result.faceLandmarks.map((points, i) => {
+    let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+    for (const p of points) {
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+      y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+    }
+    if (mirror) [x0, x1] = [1 - x1, 1 - x0];
+    return { x: x0 * w, y: y0 * h, w: (x1 - x0) * w, h: (y1 - y0) * h,
+      scores: override ?? scoreFace(result.faceBlendshapes[i].categories) };
+  }).sort((a, b) => b.w * b.h - a.w * a.h);
+
+  const size = Math.max(14, Math.round(w / 38));
+  ctx.font = `600 ${size}px system-ui, sans-serif`;
+  ctx.textBaseline = 'middle';
+  faces.forEach((f, i) => {
+    ctx.lineWidth = Math.max(2, w / 400);
+    ctx.strokeStyle = i ? '#dfe7ee' : '#7fd0ff';
+    ctx.strokeRect(f.x, f.y, f.w, f.h);
+    const text = topExpression(f.scores);
+    const tw = ctx.measureText(text).width + size, th = size * 1.7;
+    const tx = Math.max(0, Math.min(f.x, w - tw)), ty = Math.max(0, f.y - th);
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fillRect(tx, ty, tw, th);
+    ctx.fillStyle = '#1d2731';
+    ctx.fillText(text, tx + size / 2, ty + th / 2);
+  });
+  showScores(faces[0]?.scores);
+  const n = faces.length;
+  setStatus(n === 0 ? 'No face found. Try better light, or face the camera.'
+    : n === 1 ? '1 face found.' : `${n} faces found. The panel shows the largest one.`);
+}
+
+async function setMode(next) {
+  if (mode === next) return;
+  await landmarker.setOptions({ runningMode: next });
+  mode = next;
+}
+
+// ---- Camera ---------------------------------------------------------------
+function stopCamera() {
+  job++;
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null;
+  video.srcObject = null;
+  smoothed = null;
+  $('camera').textContent = 'Start camera';
+}
+
+async function startCamera() {
+  stopCamera();
+  const mine = job;
+  $('camera').disabled = true;
+  setStatus('Waiting for the camera…');
+  try {
+    if (!navigator.mediaDevices) throw new DOMException('', 'InsecureContext');
+    const s = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    if (mine !== job) { s.getTracks().forEach(t => t.stop()); return; }
+    stream = s;
+    s.getVideoTracks()[0].addEventListener('ended', () => {
+      if (stream === s) { stopCamera(); setStatus('The camera was disconnected.', true); }
+    });
+    video.srcObject = s;
+    await video.play();
+    await setMode('VIDEO');
+    if (mine !== job) return;
+    lastPhoto = null;
+    $('camera').textContent = 'Stop camera';
+    requestAnimationFrame(() => tick(mine, -1));
+  } catch (err) {
+    if (mine !== job) return;
+    stopCamera();
+    setStatus({
+      NotAllowedError: 'Camera access is blocked. Allow it in your browser settings, or scan a photo.',
+      NotFoundError: 'No camera found. You can scan a photo instead.',
+      NotReadableError: 'Another app is using the camera. Close it and try again.',
+      InsecureContext: 'The camera needs https:// or localhost. You can scan a photo instead.',
+    }[err.name] ?? `The camera could not start: ${err.message}`, true);
+  } finally {
+    $('camera').disabled = false;
+  }
+}
+
+function tick(mine, lastTime) {
+  if (mine !== job) return;
+  if (video.currentTime !== lastTime && video.videoWidth) {
+    lastTime = video.currentTime;
+    try {
+      const result = landmarker.detectForVideo(video, performance.now());
+      // Smooth only a lone face: with several, their order can swap between frames.
+      if (result.faceBlendshapes.length === 1) {
+        const now = scoreFace(result.faceBlendshapes[0].categories);
+        smoothed = smoothed ? Object.fromEntries(Object.entries(now).map(
+          ([k, v]) => [k, smoothed[k] + (v - smoothed[k]) * SMOOTHING])) : now;
+      } else smoothed = null;
+      draw(video, video.videoWidth, video.videoHeight, result, true, smoothed);
+    } catch (err) {
+      stopCamera();
+      setStatus(`Scanning stopped: ${err.message}`, true);
+      return;
+    }
+  }
+  requestAnimationFrame(() => tick(mine, lastTime));
+}
+
+// ---- Photo ----------------------------------------------------------------
+async function scanPhoto(file) {
+  stopCamera();
+  const mine = job;
+  setStatus('Scanning…');
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    if (mine === job) setStatus('That file could not be opened as an image. Try a JPEG or PNG.', true);
+    return;
+  }
+  try {
+    await setMode('IMAGE');
+    if (mine !== job) return;
+    // Shrink big photos so scanning stays quick
+    const k = Math.min(1, MAX_PHOTO / Math.max(bitmap.width, bitmap.height));
+    const small = document.createElement('canvas');
+    small.width = Math.round(bitmap.width * k);
+    small.height = Math.round(bitmap.height * k);
+    small.getContext('2d').drawImage(bitmap, 0, 0, small.width, small.height);
+    lastPhoto = { image: small, result: landmarker.detect(small) };
+    drawPhoto();
+  } catch (err) {
+    if (mine === job) setStatus(`The photo could not be scanned: ${err.message}`, true);
+  }
+}
+
+function drawPhoto() {
+  const { image, result } = lastPhoto;
+  draw(image, image.width, image.height, result, false);
+}
+
+// ---- Wiring ---------------------------------------------------------------
+$('camera').addEventListener('click', () => {
+  if (!stream) return startCamera();
+  stopCamera();
+  setStatus('Camera stopped.');
+});
+$('choose').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', e => {
+  const file = e.target.files[0];
+  e.target.value = '';   // so the same photo can be picked again
+  if (file) scanPhoto(file);
+});
+$('mesh').addEventListener('change', () => { if (lastPhoto) drawPhoto(); });
+// Accept drops anywhere, so a near miss doesn't navigate away from the page
+addEventListener('dragover', e => { e.preventDefault(); $('stage').classList.add('over'); });
+addEventListener('dragleave', () => $('stage').classList.remove('over'));
+addEventListener('drop', e => {
+  e.preventDefault();
+  $('stage').classList.remove('over');
+  const file = e.dataTransfer.files[0];
+  if (file && landmarker) scanPhoto(file);
+});
+
+// ---- Load the model -------------------------------------------------------
+try {
+  vision = await import(`${LIB}/vision_bundle.mjs`);
+  const files = await vision.FilesetResolver.forVisionTasks(`${LIB}/wasm`);
+  const create = delegate => vision.FaceLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: MODEL, delegate },
+    runningMode: mode, numFaces: MAX_FACES, outputFaceBlendshapes: true,
+  });
+  landmarker = await create('GPU').catch(() => create('CPU'));
+  $('camera').disabled = $('choose').disabled = false;
+  setStatus('Ready.');
+} catch (err) {
+  console.error(err);
+  setStatus('The face model could not load. Check your connection and reload the page.', true);
+}
+</script>
+</body>
+</html>

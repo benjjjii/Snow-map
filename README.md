@@ -26,3 +26,12 @@ python3 -m http.server 8000
 ```
 
 You can also host it on GitHub Pages.
+
+## Facial expression scanner
+
+`expressions.html` is a separate page that reads facial expressions from your camera or a photo: smiling, surprised, frowning, scowling, puckering, winking, eyes closed or neutral. It handles up to four faces at once.
+
+- It uses Google's [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker), which runs in the browser. Images are never uploaded, and the page's content security policy blocks MediaPipe's usage metrics.
+- The library and model are downloaded on load, so the page needs an internet connection.
+- The camera only works over `https://` or on `localhost`. With the server above running, open <http://localhost:8000/expressions.html>.
+- To tune an expression, edit `EXPRESSIONS` and `THRESHOLD` in the script. The scores are hand-tuned rules, not a trained emotion classifier.
