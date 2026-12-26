@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CD Maker</title>
+<style>
+:root { color-scheme: light dark; --bg:#f4f5f3; --card:#fff; --ink:#1c2421; --soft:#5c6863; --line:#d5dad7; --go:#0b6b52; --go-ink:#fff; --bad:#b3261e; --warn:#8a5300; }
+@media (prefers-color-scheme: dark) { :root { --bg:#151a18; --card:#1e2522; --ink:#e8eeeb; --soft:#a0ada7; --line:#36403b; --go:#5fd0ac; --go-ink:#08251c; --bad:#ff9b92; --warn:#f0b860; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui, sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; display:grid; gap:20px; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); align-items:start; }
+h1 { grid-column:1/-1; margin:0; font-size:1.7rem; }
+h2 { margin:0 0 10px; font-size:1.1rem; }
+section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; }
+.stack { display:grid; gap:20px; }
+label { display:block; margin:10px 0 4px; font-weight:600; font-size:.92rem; }
+label.tick { font-weight:400; display:flex; gap:8px; align-items:baseline; }
+input:not([type=checkbox]), select, textarea { width:100%; padding:9px; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
+button { font:inherit; padding:8px 14px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:inherit; cursor:pointer; }
+button.go { background:var(--go); color:var(--go-ink); border-color:var(--go); font-weight:600; }
+button:disabled { opacity:.5; cursor:default; }
+:focus-visible { outline:2px solid var(--go); outline-offset:2px; }
+.row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; align-items:center; }
+.row > div { flex:1; min-width:130px; }
+.note { color:var(--soft); font-size:.9rem; margin:8px 0 0; }
+.error { color:var(--bad); }
+.meter { height:14px; border-radius:7px; background:var(--bg); border:1px solid var(--line); overflow:hidden; margin:6px 0; }
+.meter div { height:100%; background:var(--go); width:0; }
+.meter.over div { background:var(--bad); }
+ol { list-style:none; margin:12px 0 0; padding:0; }
+li { display:flex; gap:8px; align-items:center; padding:7px 0; border-top:1px solid var(--line); }
+li .n, li .t { color:var(--soft); font-variant-numeric:tabular-nums; }
+li .n { width:1.7em; text-align:right; } li .name { flex:1; min-width:0; overflow-wrap:anywhere; }
+li button { padding:3px 9px; }
+.need { color:var(--warn); font-size:.88rem; display:block; } .need a { color:inherit; margin-right:10px; }
+[hidden] { display:none !important; }
+@media (max-width: 800px) { main { grid-template-columns:minmax(0,1fr); } }
+</style>
+</head>
+<body>
+<main>
+<h1>CD Maker</h1>
+<div class="stack">
+  <section>
+    <h2>1. Your music files</h2>
+    <label for="folders">Music folders, one per line</label>
+    <textarea id="folders" rows="2"></textarea>
+    <div class="row"><button id="scan" class="go">Scan folders</button></div>
+    <p class="note" id="scanned">Not scanned yet. You can still plan a CD without any files.</p>
+  </section>
+  <section>
+    <h2>2. Choose songs</h2>
+    <label for="kind">Build from</label>
+    <select id="kind"><option value="artist">An artist</option><option value="genre">A genre</option><option value="list">Specific tracks or a playlist</option></select>
+    <div id="byName">
+      <label for="query" id="queryLabel">Artist</label><input id="query">
+      <label for="source">Pick from</label>
+      <select id="source"><option value="catalogue">All music (ideas from Apple's catalogue)</option><option value="library">Only files I already have</option></select>
+    </div>
+    <div id="byList" hidden>
+      <label for="text">One “Artist - Title” per line</label>
+      <textarea id="text" rows="6"></textarea>
+      <label for="csv">Or open a playlist exported as CSV</label><input id="csv" type="file" accept=".csv,.txt">
+    </div>
+    <label for="country">Store country</label><input id="country" maxlength="2" style="width:5em">
+    <div class="row"><button id="add" class="go">Fill the CD</button></div>
+    <p class="note" id="addNote" role="status"></p>
+    <label for="find">Add one of your files</label><input id="find" placeholder="Search your scanned music">
+    <ol id="hits"></ol>
+  </section>
+</div>
+<div class="stack">
+  <section>
+    <h2>3. Your CD</h2>
+    <div class="row">
+      <div><label for="name">CD name</label><input id="name" value="My CD"></div>
+      <div><label for="disc">Blank disc</label><select id="disc"><option value="80">80 min (700 MB)</option><option value="74">74 min (650 MB)</option></select></div>
+    </div>
+    <label class="tick"><input type="checkbox" id="gap" checked> 2-second gap between tracks</label>
+    <div class="meter" id="meter"><div></div></div>
+    <strong id="total"></strong>
+    <div class="row"><button id="trim">Trim to fit</button><button id="dropMissing">Remove songs without a file</button><button id="clear">Clear</button></div>
+    <ol id="tracks"></ol>
+  </section>
+  <section>
+    <h2>4. Make the CD image</h2>
+    <label class="tick"><input type="checkbox" id="level" checked> Even out the volume between songs</label>
+    <label class="tick"><input type="checkbox" id="separate"> Also save each track as a WAV (needed for burning on a Mac; uses twice the space)</label>
+    <div class="row"><button id="build" class="go">Build CD image</button></div>
+    <p class="note" id="ready"></p>
+    <div class="meter" id="progress" hidden><div></div></div>
+    <p class="note" id="job" role="status"></p>
+  </section>
+</div>
+</main>
+<script>
+const CAPACITY = __CAPACITY__, $ = id => document.getElementById(id);
+let tracks = [], busy = false;
+const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+$("folders").value = store.get("folders", __MUSIC__);
+$("country").value = store.get("country", (navigator.language.split("-")[1] || "US").slice(0, 2).toUpperCase());
+try { tracks = JSON.parse(store.get("tracks", "[]")); } catch {}
+
+async function api(action, data = {}) {
+  const r = await fetch("/api/" + action, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ country: $("country").value.trim().toUpperCase(), disc: $("disc").value, gap: $("gap").checked, ...data }) });
+  const answer = await r.json();
+  if (!r.ok) throw new Error(answer.error);
+  return answer;
+}
+function say(id, text, bad) { $(id).textContent = text; $(id).classList.toggle("error", !!bad); }
+function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function button(text, label, run, off) { const b = el("button", text); b.ariaLabel = label; b.title = label; b.onclick = run; b.disabled = !!off; return b; }
+const clock = s => { s = Math.round(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const sectors = list => list.reduce((n, t) => n + Math.max(300, Math.ceil(+(t.seconds * 75).toFixed(3))), 0) + ($("gap").checked ? Math.max(0, list.length - 1) * 150 : 0);
+const fits = list => list.length <= 99 && sectors(list) <= CAPACITY[$("disc").value];
+
+function link(text, url) { const a = el("a", text); a.href = url; a.target = "_blank"; a.rel = "noopener"; return a; }
+function shops(t) {
+  const box = el("span", "Needs a file: ", "need"), q = encodeURIComponent(t.artist + " " + t.title);
+  if (/^https:\/\//.test(t.url || "")) box.append(link("Apple", t.url));
+  const tld = { GB: "co.uk", DE: "de", FR: "fr", IT: "it", ES: "es", JP: "co.jp" }[$("country").value.toUpperCase()] || "com";
+  box.append(link("Bandcamp", "https://bandcamp.com/search?item_type=t&q=" + q), link("Amazon", `https://www.amazon.${tld}/s?k=${q}&i=digital-music`));
+  return box;
+}
+function draw() {
+  store.set("tracks", JSON.stringify(tracks));
+  const list = $("tracks"); list.replaceChildren();
+  tracks.forEach((t, i) => {
+    const li = el("li"), name = el("span", (t.artist ? t.artist + " – " : "") + t.title, "name");
+    if (!t.path) name.append(shops(t));
+    const move = d => () => { [tracks[i], tracks[i + d]] = [tracks[i + d], tracks[i]]; draw(); };
+    li.append(el("span", String(i + 1), "n"), name, el("span", (t.estimated ? "~" : "") + clock(t.seconds), "t"),
+      button("↑", "Move up " + t.title, move(-1), i === 0), button("↓", "Move down " + t.title, move(1), i === tracks.length - 1),
+      button("✕", "Remove " + t.title, () => { tracks.splice(i, 1); draw(); }));
+    list.append(li);
+  });
+  const used = sectors(tracks), cap = CAPACITY[$("disc").value], left = (cap - used) / 75, missing = tracks.filter(t => !t.path).length;
+  $("meter").firstElementChild.style.width = Math.min(100, used / cap * 100) + "%";
+  $("meter").classList.toggle("over", !fits(tracks));
+  $("total").textContent = `${tracks.length} tracks, ${clock(used / 75)} of ${clock(cap / 75)}. ` +
+    (tracks.length > 99 ? "A CD holds at most 99 tracks." : left < 0 ? clock(-left) + " too long." : clock(left) + " left.") +
+    (tracks.some(t => t.estimated) ? " Lengths marked ~ are guesses." : "");
+  $("trim").disabled = fits(tracks); $("dropMissing").disabled = !missing; $("clear").disabled = !tracks.length;
+  $("build").disabled = busy || !tracks.length || missing || !fits(tracks);
+  $("scan").disabled = busy;
+  say("ready", !tracks.length ? "Add songs first." : missing ? `${missing} song${missing > 1 ? "s need" : " needs"} a file. Buy or copy them into your music folder, then scan again.` : fits(tracks) ? "Every song has a file and the CD fits." : "Too long. Remove songs or use Trim to fit.");
+}
+async function watch(note) {
+  busy = true; draw(); $("progress").hidden = false;
+  try {
+    for (;;) {
+      const s = await api("status");
+      say(note, s.text); $("progress").firstElementChild.style.width = s.part * 100 + "%";
+      if (!s.running) { if (s.error) throw new Error(s.error); return s.result; }
+      await new Promise(r => setTimeout(r, 400));
+    }
+  } finally { busy = false; $("progress").hidden = true; draw(); }
+}
+$("scan").onclick = async () => {
+  store.set("folders", $("folders").value);
+  try {
+    await api("scan", { folders: $("folders").value });
+    const r = await watch("scanned");
+    say("scanned", `${r.count} songs found.` + (r.unreadable ? ` ${r.unreadable} files couldn't be read.` : ""));
+    if (tracks.length) { tracks = (await api("relink", { tracks })).tracks; draw(); }
+  } catch (e) { say("scanned", e.message, true); }
+};
+$("kind").onchange = () => {
+  const k = $("kind").value, list = k === "list";
+  $("byList").hidden = !list; $("byName").hidden = list;
+  $("queryLabel").textContent = k === "genre" ? "Genre" : "Artist";
+  $("add").textContent = list ? "Add these tracks" : "Fill the CD";
+};
+$("csv").onchange = async e => { if (e.target.files[0]) $("text").value = await e.target.files[0].text(); };
+$("country").onchange = () => { store.set("country", $("country").value.toUpperCase()); draw(); };
+$("add").onclick = async () => {
+  $("add").disabled = true; say("addNote", "Looking…");
+  try {
+    const kind = $("kind").value;
+    const found = (await api(kind === "list" ? "list" : "suggest", kind === "list" ? { text: $("text").value } : { kind, query: $("query").value, source: $("source").value, tracks })).tracks;
+    tracks.push(...found); draw();
+    say("addNote", found.length ? `Added ${found.length} tracks.` : "Nothing more fits, or those songs are already on the CD.");
+  } catch (e) { say("addNote", e.message, true); }
+  $("add").disabled = false;
+};
+$("query").onkeydown = e => { if (e.key === "Enter") $("add").click(); };
+let timer, search = 0;
+$("find").oninput = () => { clearTimeout(timer); timer = setTimeout(async () => {
+  const mine = ++search, hits = (await api("search", { query: $("find").value })).tracks;
+  if (mine !== search) return;
+  $("hits").replaceChildren(...hits.map(t => { const li = el("li"); li.append(el("span", `${t.artist} – ${t.title}`, "name"), el("span", clock(t.seconds), "t"), button("Add", "Add " + t.title, () => { tracks.push(t); draw(); })); return li; }));
+}, 200); };
+$("trim").onclick = () => { const keep = []; for (const t of tracks) if (fits([...keep, t])) keep.push(t); tracks = keep; draw(); };
+$("dropMissing").onclick = () => { tracks = tracks.filter(t => t.path); draw(); };
+$("clear").onclick = () => { if (confirm("Remove every track from this CD?")) { tracks = []; draw(); } };
+$("disc").onchange = $("gap").onchange = draw;
+$("build").onclick = async () => {
+  try {
+    await api("build", { tracks, name: $("name").value, level: $("level").checked, separate: $("separate").checked });
+    const r = await watch("job");
+    say("job", `Done: ${r.minutes} of audio, saved in ${r.folder}. Open the .cue file in your burning program, or see the README for steps.`);
+  } catch (e) { say("job", e.message, true); }
+};
+draw();
+</script>
+</body>
+</html>
