@@ -18,11 +18,25 @@
   .legend-swatch { width: 18px; height: 12px; border-radius: 2px; border: 1px solid rgba(0,0,0,0.15); }
   .snow-overlay { image-rendering: auto; }
   #status.error { color: #b3261e; }
+  #games { position: absolute; left: 10px; bottom: 48px; z-index: 1000; padding: 8px 10px; }
+  #games h2 { font-size: 13px; margin: 0 0 6px; }
+  #games a {
+    display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 0 12px;
+    border-radius: 6px; text-decoration: none; font-size: 12px;
+  }
+  #games a + a { margin-top: 6px; }
+  #games b { font-size: 15px; }
+  #games a:focus-visible { outline: 3px solid #1d2731; outline-offset: 2px; }
   .panel select { font: inherit; margin-top: 4px; }
 </style>
 </head>
 <body>
 <div id="map"></div>
+<nav id="games" class="panel" aria-labelledby="games-title">
+  <h2 id="games-title">Daily quizzes</h2>
+  <a href="road-quiz/bayr.html" style="background:#0b4a5e;color:#fff"><b>Bayr</b>Isle of Man</a>
+  <a href="road-quiz/antrim.html" style="background:#f9a81a;color:#1d1a16"><b>Loanen</b>County Antrim</a>
+</nav>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (() => {
