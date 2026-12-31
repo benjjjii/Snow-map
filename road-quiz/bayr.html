@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><title>Bayr</title>
+<meta name="claude:search" content="A daily Isle of Man trivia game, a Manx take on Boreen. Players type answers to seven questions, 25 seconds each, and rarer answers carry a tailless Manx cat further round the TT course. Shows an illustrated island map on a deep sea-blue ground, with streaks, practice rounds and a result to copy.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<main>
+<header class="row sp"><h1>Bayr</h1><p>The daily Manx road quiz</p></header>
+<div class="map"><svg id="map" viewBox="0 0 330 400" role="img" aria-label="Map of the Isle of Man showing your progress round the TT course"></svg></div>
+<section class="panel" id="panel" aria-live="off"></section>
+<footer>Bayr (say “bare”) is Manx for road. A fan-made game inspired by Boreen, and not connected to it. Rarity is our own estimate, not a count of other players’ answers. The map is a sketch, so don’t race by it.</footer>
+</main>
+<script src="bayr-questions.js"></script>
+<script>
+const COAST=[[54.416,-4.368],[54.385,-4.363],[54.35,-4.365],[54.322,-4.378],[54.312,-4.355],[54.296,-4.308],[54.284,-4.322],[54.268,-4.345],[54.25,-4.365],[54.228,-4.388],[54.205,-4.392],[54.193,-4.392],[54.172,-4.437],[54.16,-4.472],[54.143,-4.462],[54.13,-4.5],[54.112,-4.535],[54.095,-4.565],[54.08,-4.61],[54.053,-4.617],[54.072,-4.645],[54.06,-4.67],[54.077,-4.7],[54.073,-4.733],[54.056,-4.765],[54.066,-4.802],[54.094,-4.79],[54.086,-4.766],[54.112,-4.774],[54.135,-4.753],[54.165,-4.745],[54.19,-4.72],[54.226,-4.703],[54.225,-4.685],[54.255,-4.64],[54.29,-4.598],[54.32,-4.575],[54.352,-4.545],[54.385,-4.49],[54.41,-4.41]];
+const COURSE=[[0,54.1665,-4.478,'Grandstand'],[.6,54.158,-4.49],[1.2,54.152,-4.503],[1.7,54.158,-4.512],[2.7,54.169,-4.526],[4.2,54.186,-4.57],[5.4,54.196,-4.602],[7.1,54.206,-4.633,'Ballacraine'],[9.2,54.23,-4.624],[11.1,54.248,-4.612],[13.1,54.267,-4.597],[14.5,54.285,-4.586,'Kirk Michael'],[17,54.31,-4.541,'Ballaugh'],[19.5,54.321,-4.495],[20,54.32,-4.475,'Sulby'],[23.8,54.321,-4.388,'Ramsey'],[24.7,54.313,-4.39],[25.6,54.305,-4.376],[26.7,54.296,-4.396],[28.2,54.28,-4.424],[30,54.263,-4.442],[31,54.25,-4.463,'Bungalow'],[31.8,54.242,-4.477],[33.2,54.227,-4.473],[34.5,54.205,-4.468,'Creg-ny-Baa'],[36,54.187,-4.462],[36.6,54.178,-4.46],[37.3,54.173,-4.467],[37.73,54.1665,-4.478]];
+const EDITION={key:'bayr',name:'Bayr',zone:'Europe/Isle_of_Man',firstDay:'2026-12-31',seed:1979,lap:37.73,
+course:COURSE,xy:([la,lo])=>[(lo+4.86)*585,(54.43-la)*1000],
+labels:{Grandstand:[7,9],Ballacraine:[-5,13,'end'],'Kirk Michael':[7,11],Ballaugh:[2,14],Sulby:[-5,-8,'end'],Ramsey:[-2,-8,'end'],Bungalow:[-8,0,'end'],'Creg-ny-Baa':[-8,3,'end']},
+start:'the Grandstand',finish:'a full lap, back at the Grandstand',finished:'round a full lap, back at the Grandstand',
+headline:'Seven questions. One lap of the TT course.',
+pitch:'The rarer it is, the further the cat travels. Seven of the rarest gets it all the way round: 37¾ miles.',midnight:', Island time',
+scenery({smooth,xy}){
+const hill=(la,lo,w,h)=>{const[x,y]=xy([la,lo]);return `<path d="M${x-w},${y}Q${x-w*.3},${y-h*1.1} ${x},${y-h}Q${x+w*.4},${y-h*.8} ${x+w},${y}Z" fill="#8f7fb0"/><path d="M${x},${y-h}Q${x+w*.4},${y-h*.8} ${x+w},${y}H${x+w*.15}Q${x+w*.25},${y-h*.5} ${x},${y-h}Z" fill="#6f5f94"/>`};
+const coast=smooth(COAST.map(xy),true);
+return `<defs><clipPath id="land"><path d="${coast}"/></clipPath></defs>
+<g fill="none" stroke="#2b7185" stroke-width="1.6" stroke-linecap="round">${[[18,60],[60,120],[25,190],[285,250],[250,320],[300,60],[180,392],[20,270],[215,360],[70,30]].map(([x,y])=>`<path d="M${x},${y}q5,-5 10,0t10,0t10,0"/>`).join('')}</g>
+<path d="${coast}" fill="none" stroke="#17677d" stroke-width="16" stroke-linejoin="round"/><path d="${coast}" fill="none" stroke="#3d93a3" stroke-width="7" stroke-linejoin="round"/>
+<path d="${coast}" fill="#a9c878"/><g clip-path="url(#land)"><path d="M0,0H330V118Q220,95 150,140 90,150 0,140Z" fill="#c9dc93"/><path d="M60,240Q130,210 175,260T330,300V400H0V300Z" fill="#bcd585"/><path d="${coast}" fill="none" stroke="#eee0a8" stroke-width="5"/></g>
+${hill(54.283,-4.452,17,20)}${hill(54.263,-4.49,24,25)}${hill(54.243,-4.525,17,17)}${hill(54.148,-4.668,18,20)}
+<ellipse cx="22" cy="376" rx="9" ry="6" fill="#a9c878" stroke="#3d93a3" stroke-width="3"/>`},
+sprite:`<g transform="translate(-12,-25)"><ellipse cx="12" cy="25" rx="10" ry="2.2" fill="#10242b" opacity=".3"/>
+<path d="M3,24Q1,12 9,11H17Q21,13 20,24H17V19H8V24Z" fill="#f08a24" stroke="#10242b" stroke-width="1.2" stroke-linejoin="round"/><path d="M6,13l2,4M10,12l1,4" stroke="#a9530c" stroke-width="1.5"/>
+<path d="M12,9L12.500,1 16,4H20L23.500,1V9Q23,14.500 17.800,14.500T12,9Z" fill="#f08a24" stroke="#10242b" stroke-width="1.2" stroke-linejoin="round"/><circle cx="15.700" cy="8" r="1.100" fill="#10242b"/><circle cx="20.300" cy="8" r="1.100" fill="#10242b"/><path d="M17,10.600h2l-1,1.200z" fill="#cf142b"/><path d="M12.500,14.500h10" stroke="#cf142b" stroke-width="2"/></g>`};
+</script>
+<script src="game.js"></script>
+</body></html>
