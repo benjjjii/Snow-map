@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><title>Bownder</title>
+<meta name="claude:search" content="A daily Cornwall trivia game, a Cornish take on Boreen. Players type answers to seven questions, 25 seconds each, and rarer answers carry a red-billed chough further down the A30 from Launceston to Land's End. Shows an illustrated map of Cornwall on a turquoise sea, with streaks, practice rounds and a result to copy.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800;900&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>:root{--sea:#25b3bd;--on-sea:#0c2226;--foam:#0c2226;--accent:#0c2226;--on-accent:#fff;--bar:#25b3bd;--sign:#00703c;--sign-far:#ffd02e;--halo:#fff;--ink:#0c2226}</style>
+</head><body>
+<main>
+<header class="row sp"><h1>Bownder</h1><p>Daily Cornish quiz</p></header>
+<div class="map"><svg id="map" viewBox="0 0 330 320" role="img" aria-label="Map of Cornwall showing your progress along the A30"></svg></div>
+<section class="panel" id="panel" aria-live="off"></section>
+<footer>Bownder is Cornish for lane. This is a fan-made game inspired by Boreen, and not connected to it. Rarity is our own estimate, not a count of other players’ answers. The map is a sketch and the mileages are approximate.</footer>
+</main>
+<script src="cornwall-questions.js"></script>
+<script>
+const DUCHY=[[50.93,-4.545],[50.83,-4.555],[50.77,-4.575],[50.74,-4.64],[50.692,-4.7],[50.67,-4.762],[50.625,-4.765],[50.592,-4.83],[50.592,-4.925],[50.55,-4.915],[50.55,-4.96],[50.55,-5.035],[50.49,-5.03],[50.46,-5.035],[50.42,-5.08],[50.403,-5.14],[50.355,-5.155],[50.325,-5.235],[50.27,-5.29],[50.238,-5.39],[50.195,-5.43],[50.215,-5.475],[50.2,-5.58],[50.165,-5.67],[50.127,-5.706],[50.066,-5.716],[50.037,-5.68],[50.045,-5.62],[50.08,-5.54],[50.118,-5.53],[50.12,-5.47],[50.1,-5.39],[50.083,-5.32],[50.02,-5.265],[49.96,-5.205],[50,-5.16],[50.06,-5.06],[50.095,-5.09],[50.145,-5.055],[50.2,-5.045],[50.145,-5.01],[50.205,-4.93],[50.22,-4.8],[50.27,-4.78],[50.335,-4.75],[50.34,-4.7],[50.315,-4.67],[50.328,-4.62],[50.335,-4.5],[50.35,-4.45],[50.36,-4.35],[50.315,-4.22],[50.36,-4.17],[50.405,-4.205],[50.46,-4.21],[50.5,-4.21],[50.54,-4.23],[50.6,-4.3],[50.645,-4.33],[50.74,-4.36],[50.84,-4.44],[50.92,-4.46]];
+// Road miles from Launceston on the A30, rounded
+const EDITION={key:'bownder',name:'Bownder',zone:'Europe/London',firstDay:'2026-12-31',seed:1497,lap:78,
+course:[[0,50.637,-4.36,'Launceston'],[8,50.6,-4.5],[11,50.561,-4.567,'Jamaica Inn'],[22,50.462,-4.715,'Bodmin'],[28,50.415,-4.85],[32,50.398,-4.935,'Indian Queens'],[38,50.352,-5.035],[43,50.285,-5.18],[49,50.24,-5.225,'Redruth'],[53,50.22,-5.3],[59,50.183,-5.42,'Hayle'],[68,50.13,-5.538,'Penzance'],[73,50.092,-5.61],[78,50.07,-5.7,'Land’s End']],
+xy:([la,lo])=>[(lo+5.78)*192+10,(50.96-la)*300+10],
+labels:{Launceston:[-7,-5,'end'],'Jamaica Inn':[8,6],Bodmin:[8,5],'Indian Queens':[2,14],Redruth:[8,7],Hayle:[-4,-9,'end'],Penzance:[3,14],'Land’s End':[-3,17,'middle']},
+start:'Launceston',finish:'the whole way, all the way to Land’s End',finished:'the whole way to Land’s End',
+headline:'Seven questions. One road to Land’s End.',
+pitch:'The rarer it is, the further the chough flies down the A30. Seven of the rarest takes it from Launceston to Land’s End: about 78 miles.',midnight:'',
+scenery({smooth,xy,f}){
+const c=smooth(DUCHY.map(xy),true);
+const tor=(la,lo,k)=>{const[x,y]=xy([la,lo]);return`<g transform="translate(${f(x)},${f(y)}) scale(${k})"><path d="M-18,0Q-8,-11 0,-11T18,0Z" fill="#8f7a4e"/><path d="M0,-11Q8,-11 18,0H5Z" fill="#715f3b"/><path d="M-6,-10h12v-4h-12zM-4,-14h10v-4h-10zM-5,-18h8v-3.500h-8z" fill="#b9b6ad" stroke="#5e5b54" stroke-width=".8"/></g>`};
+// tin mine engine house: stone building, round stack, brick top
+const mine=(la,lo,k)=>{const[x,y]=xy([la,lo]);return`<g transform="translate(${f(x)},${f(y)}) scale(${k})"><path d="M-8,0V-14L-2,-19 4,-14V0Z" fill="#c9bfae" stroke="#4d463c" stroke-width="1"/><path d="M-2,-19L4,-14V0H-1Z" fill="#a39885"/><path d="M4.500,0L5.500,-24h4L10.500,0Z" fill="#b5aa97" stroke="#4d463c" stroke-width="1"/><path d="M5.300,-19L5.500,-26h4L9.700,-19Z" fill="#b5532f" stroke="#4d463c" stroke-width="1"/><path d="M-5,-4v-5q1.500,-2.500 3,0v5z" fill="#4d463c"/></g>`};
+return`<g fill="none" stroke="#138d98" stroke-width="1.600" stroke-linecap="round">${[[30,60],[90,30],[60,120],[130,75],[30,185],[215,285],[270,240],[160,300],[290,280],[170,30],[20,290]].map(([x,y])=>`<path d="M${x},${y}q5,-5 10,0t10,0t10,0"/>`).join('')}</g>
+<path d="${c}" fill="none" stroke="#6fd3d8" stroke-width="9" stroke-linejoin="round"/>
+<path d="${c}" fill="#b8d488" stroke="#fff3c9" stroke-width="2.500"/>
+${tor(50.725,-4.5,.95)}${tor(50.455,-4.42,.9)}${mine(50.31,-5.16,.8)}${mine(50.155,-5.62,.62)}${mine(50.17,-5.27,.8)}
+<g transform="translate(268,18)"><path d="M0,34V0" stroke="#0c2226" stroke-width="2" stroke-linecap="round"/><path d="M1,1Q10,-3 18,1T35,1V21Q26,25 18,21T1,21Z" fill="#0c2226"/><path d="M1,9Q10,5 18,9T35,9V13Q26,17 18,13T1,13ZM15,.0l5,1.500V22l-5,-1.500Z" fill="#fff"/></g>`},
+sprite:`<g transform="translate(-13,-24)"><ellipse cx="12" cy="24" rx="8" ry="2" fill="#0c2226" opacity=".3"/>
+<path d="M10,17v6M14,17v6M8,23.500h4M12.500,23.500h4" stroke="#e0301e" stroke-width="1.800" stroke-linecap="round"/>
+<path d="M17,8Q18,18 11,18.500 6,18.500 -2,21L2,15Q5,8 12,7Z" fill="#15181d" stroke="#fff" stroke-width="1"/>
+<path d="M13,9Q12,15 2,17.500 5,10.500 13,9Z" fill="#343b48"/>
+<circle cx="15.500" cy="6.500" r="4.800" fill="#15181d" stroke="#fff" stroke-width="1"/><path d="M12,9q3,3 5.500,1.500v3h-6z" fill="#15181d"/>
+<path d="M19.500,4.800Q25,4.500 27,9.500 23,7.500 19.500,8Z" fill="#e0301e" stroke="#7d1409" stroke-width=".7"/><circle cx="16.800" cy="5.600" r="1.100" fill="#fff"/></g>`};
+</script>
+<script src="game.js"></script>
+</body></html>

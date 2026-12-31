@@ -17,7 +17,7 @@ function dailySet(d){const per=Math.floor(QUESTIONS.length/N),c=Math.floor((d-1)
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/&/g,' and ').replace(/\bsaint\b/g,'st').replace(/^\s*the\s+/,'').replace(/[^a-z0-9]/g,'');
 function dist(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));p=c}return p[b.length]}
 // "Helen" is enough for Glen Helen: drop a generic first or last word, if only one answer then fits
-const GENERIC='glen|port|lough|loch|river|slieau|mount|castle|street|road|avenue|promenade|bay|beach|strand|harbour|head|hill|mountain|bridge|corner|cottage|forest|park|gardens|island|water|burn|school|college|academy|grammar|high school|museum|abbey|friary|lighthouse|railway|united|market';
+const GENERIC='glen|port|lough|loch|river|slieau|mount|castle|street|road|avenue|promenade|bay|beach|strand|harbour|head|hill|mountain|bridge|corner|cottage|forest|park|gardens|island|water|burn|school|college|academy|grammar|high school|museum|abbey|friary|lighthouse|railway|united|market|cove|quoit|tor|wheal|mine|house';
 const FIRST=new RegExp('^(the )?('+GENERIC+')[ -]','i'), LAST=new RegExp('[ -]('+GENERIC+')$','i');
 function shortMatch(q,t){
   let hits=new Map(),bd=2;
