@@ -16,6 +16,20 @@ function dailySet(d){const per=Math.floor(QUESTIONS.length/N),c=Math.floor((d-1)
 // ---- Matching typed answers, forgiving small typos
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/&/g,' and ').replace(/\bsaint\b/g,'st').replace(/^\s*the\s+/,'').replace(/[^a-z0-9]/g,'');
 function dist(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));p=c}return p[b.length]}
+// "Helen" is enough for Glen Helen: drop a generic first or last word, if only one answer then fits
+const GENERIC='glen|port|lough|loch|river|slieau|mount|castle|street|road|avenue|promenade|bay|beach|strand|harbour|head|hill|mountain|bridge|corner|cottage|forest|park|gardens|island|water|burn|school|college|academy|grammar|high school|museum|abbey|friary|lighthouse|railway|united|market';
+const FIRST=new RegExp('^(the )?('+GENERIC+')[ -]','i'), LAST=new RegExp('[ -]('+GENERIC+')$','i');
+function shortMatch(q,t){
+  let hits=new Map(),bd=2;
+  q.a.forEach((g,tier)=>g.forEach(v=>v.forEach(x=>[FIRST,LAST].forEach(re=>{
+    if(!re.test(x))return;
+    const k=norm(x.replace(re,'')),d=k===t?0:dist(k,t);
+    if(k.length<3||d>1||(d&&k.length<4)||d>bd)return;
+    if(d<bd){hits=new Map();bd=d}
+    hits.set(v[0],{name:v[0],tier});
+  }))));
+  return hits.size===1?[...hits.values()][0]:null;
+}
 function match(q,text){
   const t=norm(text);if(!t)return null;let best=null,bd=9,tie=false;
   q.a.forEach((g,tier)=>g.forEach(v=>v.forEach(x=>{
@@ -23,7 +37,7 @@ function match(q,text){
     if(!ok)return;
     if(d<bd){best={name:v[0],tier};bd=d;tie=false}else if(d===bd&&best.name!==v[0])tie=true;
   })));
-  return tie?null:best;
+  return tie?null:best||shortMatch(q,t);
 }
 
 // ---- Map: each edition gives rough lat/lon waypoints; the course is [mile, lat, lon, label]
@@ -93,10 +107,12 @@ function answer(t,n){
   const i=g.res.length,q=QUESTIONS[g.set[i-1]],last=i>=N;
   if(last&&g.mode==='daily'){const s=stats();if(s.last!==g.day){s.streak=s.last===g.day-1?s.streak+1:1;s.last=g.day;s.played++;s.best=Math.max(s.best,total(g.res));store.set('stats',s)}}
   save();
+  const easy=q.a.slice(0,2).flat().map(v=>v[0]).filter(x=>x!==n).slice(0,4).join(', ');
   const rare=q.a[4].slice(0,3).map(v=>v[0]).join(', ');
   panel.innerHTML=`<div class="small">Question ${i} of ${N}</div>
   ${t<0?`<h2>No distance this time</h2>`:`<div class="sign" role="status">${esc(n)}<br><b>+${miles(t).toFixed(1)} miles</b></div><h2>${NAMES[t]}</h2>`}
   <p>${t===4?'As rare as they come. Full distance.':`Would have gone further: <b>${esc(rare)}</b>.`}</p>
+  <p>${t<0?'Common answers':'Other common answers'}: ${esc(easy)}.</p>
   <p class="small">${total(g.res).toFixed(1)} miles so far, ${whereAt(total(g.res))}.</p>
   <button class="go" id="next">${last?'See your result':'Next question'}</button>`;
   drive(total(g.res));$('#next').onclick=()=>last?finish():ask();$('#next').focus({preventScroll:true});
