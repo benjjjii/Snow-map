@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,6 +17,7 @@ DATA = Path(os.environ.get("F1_REPLAY_DATA", HERE / "data"))
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/replay.js": ("replay.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
 FIRST_SEASON = 2018
+MIRRORED = (2021, 2022)     # seasons on FastF1's public mirror, which needs no sign-in
 DEMO = False
 
 # FastF1 log messages, in the order they appear, mapped to a share of the load.
@@ -113,7 +115,9 @@ def run_job(year, rnd, job):
         temp.replace(path)
         job.update(state="ready", percent=100, message="Ready")
     except NoUsableData as exc:
-        job.update(state="error", message=f"This race cannot be replayed. {exc}")
+        hint = "" if os.environ.get("F1_USERNAME") or year in MIRRORED else (
+            " The F1 timing site needs an F1 TV subscription for this season. See the README for how to sign in.")
+        job.update(state="error", message=f"This race cannot be replayed. {exc}{hint}")
     except Exception as exc:
         logging.exception("race %s-%s failed", year, rnd)
         job.update(state="error", message="The race data could not be loaded. The source may be down, or the race "
@@ -188,6 +192,9 @@ def main():
     args = parser.parse_args()
     DEMO = args.demo
     logging.basicConfig(level=logging.WARNING)
+    if not os.environ.get("F1_USERNAME"):
+        # Otherwise FastF1 stops to ask for a login in the terminal, and the page hangs.
+        sys.stdin = open(os.devnull)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Race replay: http://127.0.0.1:{args.port}", flush=True)
     try:

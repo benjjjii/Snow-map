@@ -162,9 +162,9 @@ def build_race(session, meta):
         laps, pos_data, results = session.laps, session.pos_data, session.results
         start, status = session.session_start_time, session.track_status
     except Exception as exc:  # FastF1 raises DataNotLoadedError when a feed is absent
-        raise NoUsableData("Timing or position data is missing for this race.") from exc
+        raise NoUsableData("Its timing or position data could not be downloaded.") from exc
     if laps is None or not len(laps) or not pos_data:
-        raise NoUsableData("Timing or position data is missing for this race.")
+        raise NoUsableData("Its timing or position data could not be downloaded.")
     if start is None or pd.isna(start):
         start = laps.loc[laps["LapNumber"] == 1, "LapStartTime"].min()
     if pd.isna(start):

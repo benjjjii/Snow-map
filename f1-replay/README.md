@@ -16,6 +16,11 @@ Open http://127.0.0.1:8018 and pick a season and race. The first load of a race 
 
 `python server.py --demo` adds two made-up races, which work offline.
 
+## Which races work
+
+- **2021 and 2022:** no account needed. FastF1 falls back to its public mirror.
+- **Other seasons:** FastF1 needs an active F1 TV subscription. Set `F1_USERNAME` and `F1_PASSWORD` to your own login before starting the server. This route has not been tested yet.
+
 ## Controls
 
 - **Space:** play or pause
@@ -36,5 +41,5 @@ Order between lap ends is an estimate from distance covered. It is exact at each
 ```sh
 pip install pytest
 python -m pytest tests                                  # needs Node
-node tests/check_race.mjs data/races/2024-01.f1r        # check a real, processed race
+node tests/check_race.mjs data/races/2021-07.f1r        # check a real, processed race
 ```
