@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F1 race replay</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="panel">
+  <div class="pick">
+    <label>Season <select id="season"></select></label>
+    <label>Race <select id="race"></select></label>
+  </div>
+  <div id="status" class="status" role="status"></div>
+  <div class="when"><span id="lap"></span><strong id="clock"></strong></div>
+</header>
+<main>
+  <section class="panel map" aria-label="Track map">
+    <canvas id="map"></canvas>
+    <div id="detail" class="detail" hidden></div>
+    <div id="notice" class="notice"><p id="message" role="status">Choose a race to begin.</p><progress id="progress" max="100" hidden></progress></div>
+  </section>
+  <section class="panel order" aria-label="Running order">
+    <table><thead><tr><th>Pos</th><th>Driver</th><th class="num">Gap</th><th class="num">Tyre</th></tr></thead><tbody id="board"></tbody></table>
+  </section>
+</main>
+<footer class="panel">
+  <div class="controls">
+    <button id="play" class="play" disabled>Play</button>
+    <div class="speeds" role="group" aria-label="Playback speed" id="speeds"></div>
+    <form id="jump"><label>Jump to <input id="jumpText" placeholder="h:mm:ss or lap" autocomplete="off" disabled></label><button id="go" disabled>Go</button></form>
+    <span id="jumpError" role="alert"></span>
+  </div>
+  <div class="timeline">
+    <div id="marks" aria-hidden="true"></div>
+    <input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Race time" disabled>
+    <div class="ends"><span>Start</span><span id="key"></span><span>Finish</span></div>
+  </div>
+</footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
